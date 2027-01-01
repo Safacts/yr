@@ -1,0 +1,38 @@
+name: Storefront review tests
+on:
+  push:
+    branches: ['review/storefront-secure-refactor-2027-01-01']
+permissions:
+  contents: read
+jobs:
+  isolated-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      YR_TESTING: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python manage.py test
+      - run: python manage.py migrate --noinput
+      - run: python manage.py collectstatic --noinput
+      - run: python manage.py shell -c "from yr_app.models import Product; Product.objects.create(name='Honda keychain', description='A classic automotive design.',price='15',image_url='https://ehtjgdywsyvlshqpxbum.supabase.co/storage/v1/object/public/images/honda%20key%20chain.jpg')"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - name: Real browser fixture QA
+        run: |
+          python manage.py runserver 127.0.0.1:8769 --noreload > /tmp/yr-review-server.log 2>&1 &
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8769/ > /dev/null && break; sleep 1; done
+          node qa/browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: storefront-desktop-mobile
+          path: qa/*.png
+          retention-days: 7
